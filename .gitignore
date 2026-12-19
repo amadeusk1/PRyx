@@ -56,3 +56,7 @@ fastlane/Preview.html
 fastlane/screenshots/
 fastlane/test_output/
 fastlane/readme.md
+
+# Claude agent runtime state (phone lock, shared board)
+.claude/run/
+.claude/settings.local.json

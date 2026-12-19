@@ -1,0 +1,178 @@
+PRyx - Suggested improvements
+=============================
+Date: 2026-12-19
+Tested on: Samsung Galaxy S20 FE 5G (SM-G781U1), Android 13, debug build of v3.1
+  (installed as com.amadeusk.liftlog.debug, next to the Play Store app)
+Method: hands-on testing on the phone over adb + two code audits (data layer, UI layer)
+
+STATUS (2026-12-19, not committed yet)
+  DONE: Priority 1 (items 1-4, 11) and Priority 2 (items 5-10). Unit tests: 34 passing.
+  Verified on the phone (upgrade from v3.1 data, export, import) and an emulator (fresh install, P2 fixes).
+  Also done along the way: 27 (tests for storage, backup and input rules).
+  Known, not fixed: after deleting the last PR of an exercise, Undo restores it but the
+  exercise selector has already jumped to another exercise (pre-existing behavior).
+
+Tags:  [PHONE] = seen on the device   [CODE] = found by reading the code
+Paths are relative to app/src/main/java/com/amadeusk/liftlog/ unless stated.
+
+Overall: no crashes in the whole session, cold start about 1 s, clean dark UI, and the
+1RM math is correct (Epley). The biggest risks are in how data is saved, not in the UI.
+
+
+-----------------------------------------------------------------------------
+PRIORITY 1 - CRITICAL: protect users' saved data
+-----------------------------------------------------------------------------
+1. Saves overwrite the live file in place                                [CODE]
+   data/PRStorage.kt:10, data/BodyWeightStorage.kt:15
+   The file is truncated and rewritten directly and errors are swallowed. If the app
+   is killed, crashes or the disk is full mid-save, ALL PRs/bodyweight can be lost.
+   Fix: write to a temp file and rename atomically (androidx.core.util.AtomicFile);
+   log or show save failures.
+
+2. A failed load can wipe everything on the next save                     [CODE]
+   data/PRStorage.kt:35, PRViewModel.kt
+   Any read error returns an empty list; the next "add PR" then saves that empty list
+   over the old file.
+   Fix: keep a .bak copy; never overwrite after a failed load; tell the user.
+
+3. No backup / export / import                                    [PHONE + CODE]
+   Settings has no export option, and AndroidManifest.xml uses allowBackup=true with
+   the empty template backup_rules.xml / data_extraction_rules.xml. A new phone or
+   reinstall can mean losing years of PRs.
+   Fix: add "Export to CSV/JSON" and "Import" in Settings (Storage Access Framework,
+   no permissions needed); write explicit backup rules that include the data files.
+
+4. Disk reads/writes on the main thread                                   [CODE]
+   PRViewModel.kt:28 and :37; bodyweight saves in LiftLogRoot.kt (~932, ~965)
+   Fix: load/save in viewModelScope on Dispatchers.IO, behind a Mutex.
+
+
+-----------------------------------------------------------------------------
+PRIORITY 2 - HIGH: bugs users will hit
+-----------------------------------------------------------------------------
+5. System Back closes the app from sub-pages                             [PHONE]
+   Pressing Back on Info or Personal Leaderboard exits to the home screen instead of
+   returning to the Dashboard. BackHandler is imported in LiftLogRoot.kt but never used.
+   Fix: BackHandler(enabled = topPage != Home) { topPage = Home }, or move to
+   navigation-compose (already a dependency).
+
+6. Comma decimals rejected                                              [PHONE]
+   Typing "82,5" in a weight field shows "Enter a number > 0". Affects every country
+   that writes decimals with a comma (Poland, Germany, France, Brazil...).
+   ui/components/PrDialog.kt (~62), BodyWeightDialog.kt (~33)
+   Fix: replace ',' with '.' before parsing; use KeyboardType.Decimal.
+
+7. No sanity limits on input                                            [PHONE]
+   Saved a bodyweight of 99999 kg dated 2030-01-01 with no warning. One typo ruins the
+   chart scale and stats.
+   Fix: cap weight (e.g. 1-1500 kg) and reps (1-100), reject future dates, and ask
+   "Are you sure?" for jumps of more than 50% from the last entry.
+
+8. Delete is instant, no undo                                           [PHONE]
+   One tap on "Delete" removes a PR permanently.
+   Fix: Snackbar with "Undo" (preferred) or a confirm dialog.
+
+9. The + button covers the last list item                               [PHONE]
+   With 2+ entries, the floating + button sits on top of the last card's "Delete"
+   button.
+   Fix: add bottom contentPadding (~88dp) to the PR and bodyweight lists.
+
+10. App forgets where you were                                          [PHONE]
+    After Android kills the app in the background (normal on low memory), it reopens on
+    the Dashboard with the splash, not the tab or filters you had open. The same applies
+    to rotation. All state in LiftLogRoot.kt (121-245) is plain remember{}.
+    Fix: rememberSaveable for tab, page, range and selected exercise, or move them to
+    the ViewModel with SavedStateHandle.
+
+11. Corrupt lines get bad data instead of being skipped                  [CODE]
+    data/PRStorage.kt:44 - a malformed line becomes a 0 kg / 0 rep PR with a
+    timestamp id, and several bad lines share the same id, so edit/delete can hit two
+    PRs at once.
+    Fix: skip invalid lines (as BodyWeightStorage already does) and use UUID ids.
+
+
+-----------------------------------------------------------------------------
+PRIORITY 3 - MEDIUM: product and UX improvements
+-----------------------------------------------------------------------------
+12. PR graph is misleading                                              [PHONE]
+    It plots raw weight, so 90 kg x 3 followed by 82.5 kg x 5 shows a "drop", although
+    the 82.5x5 is about the same strength. The dashboard already computes "1RM 99.0 kg".
+    Fix: let the graph show estimated 1RM (default) or heaviest weight; use round axis
+    labels (80, 85, 90 rather than 81.9, 83.6, 85.4).
+
+13. Single data point shows nothing                                [PHONE + CODE]
+    With one entry the graph says "Not enough data to draw a graph yet." even though there
+    is a value to show. ui/charts/LineChart.kt:76-80
+    Fix: draw the single point with its label.
+
+14. Date entry friction                                                 [PHONE]
+    The date field starts empty, and the number keyboard hides "-" behind the ".-" key.
+    Fix: pre-fill today's date; use the Material3 DatePickerDialog
+    (ui/components/DateTextFieldWithCalendar.kt).
+
+15. 1RM percentages are not loadable weights                            [PHONE]
+    Tools > 1RM gives values like "70% = 81.7 kg".
+    Fix: round to the nearest 2.5 kg / 5 lb, and show plates per side.
+
+16. Tools ignore saved data and settings                                [PHONE]
+    TDEE and 1RM have their own kg/lb toggles and empty body-weight fields, although the
+    app knows your units and latest bodyweight.
+    Fix: default to the Settings unit and pre-fill your latest bodyweight / best PR.
+
+17. Reminders                                                             [CODE]
+    - reminders/DailyReminderScheduler.kt:21: random times can fire at night and are
+      re-randomized on every app open. Let the user pick a time window.
+    - ReminderNotificationHelper.kt:140 deletes and recreates the notification channel
+      on every call, which wipes the user's sound/mute choices.
+    - BootReceiver.kt only handles BOOT_COMPLETED; add MY_PACKAGE_REPLACED,
+      TIME_SET and TIMEZONE_CHANGED.
+    - AndroidManifest.xml: SCHEDULE_EXACT_ALARM is declared but setAlarmClock doesn't
+      need it (Play policy flags it), and both receivers are exported=true, so any app
+      can trigger them. Set exported=false.
+
+18. Leaderboard naming is confusing                                 [PHONE + CODE]
+    The Play Store build still shows "Live leaderboard"; this code removed it but kept a
+    "Personal leaderboard" (local rankings) plus a dashboard card.
+    Fix: rename it "My Records" or "Rankings", and update the README.
+
+19. Dependencies                                                          [CODE]
+    app/build.gradle.kts: material3 is declared twice (BOM + hardcoded 1.2.1); several
+    libraries bypass libs.versions.toml; the Compose BOM is from 2024. Release builds
+    have minify off.
+    Fix: one version catalog, update the BOM, enable R8 + resource shrinking.
+
+
+-----------------------------------------------------------------------------
+PRIORITY 4 - LOW: polish and maintainability
+-----------------------------------------------------------------------------
+20. LiftLogRoot.kt is 1650 lines (navigation, 6+ dialogs, dashboard, storage calls).
+    Split it into a scaffold, PrsTab, BodyweightTab, Dashboard and SettingsDialog. It
+    also makes every future change cheaper (for people and for AI agents).
+21. Bodyweight has no ViewModel; it lives in composable state. Add one (or a repository
+    exposing Flows) next to PRViewModel.
+22. About 90 hardcoded UI strings; move them to strings.xml (enables a Polish
+    translation).
+23. Accessibility: icon-only cards lack labels; Edit/Delete buttons are about 36dp tall
+    (minimum 48dp); "Delete" should say what it deletes for TalkBack.
+24. Empty states: add an action button ("Add your first PR", "Show all time" when a
+    filter hides everything).
+25. Dashboard entrance animation replays on every tab switch; play it once per launch.
+26. Theme: unused template Purple/Pink colors; dynamic color is forced on, so the app
+    looks different on every phone. Make it a setting or use the brand palette.
+27. Tests: only the template tests exist. Start with unit tests for the storage
+    parser (round-trip, corrupt lines), the 1RM formula and the reminder time logic.
+
+
+-----------------------------------------------------------------------------
+Suggested order of work
+-----------------------------------------------------------------------------
+Release 3.2 (safety):   1, 2, 3, 4, 11, plus tests from 27 for the storage layer
+Release 3.3 (bugs):     5, 6, 7, 8, 9, 10, 13
+Release 3.4 (features): 12, 14, 15, 16, 17, 18
+Ongoing:                19-27
+
+Already good, keep it:
+- Data stays on the device with no network use; a small privacy surface.
+- Weights are stored in kg and converted only for display, so the kg/lb switch is clean.
+- Input fields show live validation messages; date parsing is crash-safe.
+- Chart colors follow the theme; reminders use setAlarmClock and immutable PendingIntents.
