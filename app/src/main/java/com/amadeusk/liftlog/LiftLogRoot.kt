@@ -38,9 +38,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.amadeusk.liftlog.util.InputRules
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,8 +52,6 @@ import androidx.compose.ui.unit.dp
 // Data models + file storage for bodyweights
 import com.amadeusk.liftlog.data.BodyWeightEntry
 import com.amadeusk.liftlog.data.PR
-import com.amadeusk.liftlog.data.loadBodyWeightsFromFile
-import com.amadeusk.liftlog.data.saveBodyWeightsToFile
 import com.amadeusk.liftlog.data.DashboardSection
 import com.amadeusk.liftlog.data.DashboardSectionItem
 import com.amadeusk.liftlog.data.homeLiftsFromLayout
@@ -121,10 +123,12 @@ fun LiftLogRoot(viewModel: PRViewModel) {
     var useDarkTheme by remember(context, systemDark) {
         mutableStateOf(loadDarkTheme(context, systemDark))
     }
-    var showSplash by remember { mutableStateOf(true) }
+    var showSplash by rememberSaveable { mutableStateOf(true) }
     LaunchedEffect(Unit) {
-        delay(2200)
-        showSplash = false
+        if (showSplash) {
+            delay(2200)
+            showSplash = false
+        }
     }
 
     LiftLogTheme(darkTheme = useDarkTheme) {
@@ -157,8 +161,8 @@ private fun LiftLogRootContent(
     val uiState by viewModel.uiState.collectAsState()
 
     // Current selected tab (PRS / BODYWEIGHT / TOOLS); home dashboard via top-bar icon
-    var showHomeDashboard by remember { mutableStateOf(true) }
-    var currentTab by remember { mutableStateOf(LiftLogTab.PRS) }
+    var showHomeDashboard by rememberSaveable { mutableStateOf(true) }
+    var currentTab by rememberSaveable { mutableStateOf(LiftLogTab.PRS) }
 
     // PR dialogs + editing state
     var showAddPrDialog by remember { mutableStateOf(false) }
@@ -172,7 +176,7 @@ private fun LiftLogRootContent(
     val exerciseSuggestions = (coreLifts + exercises).distinct()
 
     // Selected exercise for the graph + list filter
-    var selectedExercise by remember(exercises) {
+    var selectedExercise by rememberSaveable(exercises) {
         mutableStateOf(exercises.firstOrNull())
     }
 
@@ -180,13 +184,21 @@ private fun LiftLogRootContent(
     var selectedGraphPr by remember { mutableStateOf<PR?>(null) }
 
     // Shared range selector for both graphs (month/year/all)
-    var selectedRange by remember { mutableStateOf(GraphRange.MONTH) }
+    var selectedRange by rememberSaveable { mutableStateOf(GraphRange.MONTH) }
 
     // Rep filter selector for PRs (1–8, 8+, all)
-    var selectedRepRange by remember { mutableStateOf(RepRange.ALL) }
+    var selectedRepRange by rememberSaveable { mutableStateOf(RepRange.ALL) }
 
-    // Bodyweight entries (loaded from file, stored locally in this screen)
-    var bodyWeights by remember { mutableStateOf(loadBodyWeightsFromFile(context)) }
+    // Bodyweight entries (owned by the ViewModel)
+    val bodyWeights = uiState.bodyWeights
+
+    // Backup export / import launchers
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri -> uri?.let { viewModel.exportTo(it) } }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importFrom(it) } }
 
     // Bodyweight dialogs + editing state
     var showAddBwDialog by remember { mutableStateOf(false) }
@@ -241,10 +253,35 @@ private fun LiftLogRootContent(
     }
 
     // Which top-level page we are currently showing
-    var topPage by remember { mutableStateOf(TopPage.DASHBOARD) }
+    var topPage by rememberSaveable { mutableStateOf(TopPage.DASHBOARD) }
+
+    // System Back: return to the dashboard (same as the Home button); exit only from the dashboard
+    BackHandler(enabled = topPage != TopPage.DASHBOARD || !showHomeDashboard) {
+        topPage = TopPage.DASHBOARD
+        showHomeDashboard = true
+    }
+
+    // Undo-on-delete snackbar
+    val snackbarHostState = remember { SnackbarHostState() }
+    val snackbarScope = rememberCoroutineScope()
+    val prDeletedMsg = stringResource(R.string.snackbar_pr_deleted)
+    val bwDeletedMsg = stringResource(R.string.snackbar_bodyweight_deleted)
+    val undoLabel = stringResource(R.string.snackbar_undo)
+    val showUndo: (String, () -> Unit) -> Unit = { message, onUndo ->
+        snackbarScope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = undoLabel,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) onUndo()
+        }
+    }
 
     // Main app layout structure (top bar + FAB + content)
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             CenterAlignedTopAppBar(
                 title = {
@@ -308,10 +345,12 @@ private fun LiftLogRootContent(
             ) {
                 FloatingActionButton(
                     onClick = {
-                        when (currentTab) {
-                            LiftLogTab.PRS -> showAddPrDialog = true
-                            LiftLogTab.BODYWEIGHT -> showAddBwDialog = true
-                            else -> {}
+                        if (uiState.isLoaded) {
+                            when (currentTab) {
+                                LiftLogTab.PRS -> showAddPrDialog = true
+                                LiftLogTab.BODYWEIGHT -> showAddBwDialog = true
+                                else -> {}
+                            }
                         }
                     }
                 ) {
@@ -411,7 +450,7 @@ private fun LiftLogRootContent(
                         onOpenLogDifferentExercise = {
                             showHomeDashboard = false
                             currentTab = LiftLogTab.PRS
-                            showAddPrDialog = true
+                            if (uiState.isLoaded) showAddPrDialog = true
                         }
                     )
                 } else when (currentTab) {
@@ -491,6 +530,7 @@ private fun LiftLogRootContent(
                                         TextButton(onClick = { prBeingEdited = pr }) { Text("Edit") }
                                         TextButton(onClick = {
                                             viewModel.deletePr(pr)
+                                            showUndo(prDeletedMsg) { viewModel.restorePr(pr) }
                                             selectedGraphPr = null
                                         }) { Text("Delete") }
                                     }
@@ -531,6 +571,7 @@ private fun LiftLogRootContent(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 16.dp),
+                                contentPadding = PaddingValues(bottom = 88.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(history, key = { it.id }) { pr ->
@@ -539,6 +580,7 @@ private fun LiftLogRootContent(
                                         useKg = useKg,
                                         onDelete = {
                                             viewModel.deletePr(pr)
+                                            showUndo(prDeletedMsg) { viewModel.restorePr(pr) }
                                             // If we deleted the selected graph point, clear it
                                             if (selectedGraphPr?.id == pr.id) {
                                                 selectedGraphPr = null
@@ -609,9 +651,8 @@ private fun LiftLogRootContent(
                                     ) {
                                         TextButton(onClick = { bwBeingEdited = entry }) { Text("Edit") }
                                         TextButton(onClick = {
-                                            // Remove entry and save updated list to file
-                                            bodyWeights = bodyWeights.filterNot { it.id == entry.id }
-                                            saveBodyWeightsToFile(context, bodyWeights)
+                                            viewModel.deleteBodyWeight(entry)
+                                            showUndo(bwDeletedMsg) { viewModel.restoreBodyWeight(entry) }
                                             selectedBwEntry = null
                                         }) { Text("Delete") }
                                     }
@@ -635,6 +676,7 @@ private fun LiftLogRootContent(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(horizontal = 16.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(bottom = 88.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(history, key = { it.id }) { entry ->
@@ -643,9 +685,8 @@ private fun LiftLogRootContent(
                                         useKg = useKg,
                                         onEdit = { bwBeingEdited = entry },
                                         onDelete = {
-                                            // Remove entry and save updated list to file
-                                            bodyWeights = bodyWeights.filterNot { it.id == entry.id }
-                                            saveBodyWeightsToFile(context, bodyWeights)
+                                            viewModel.deleteBodyWeight(entry)
+                                            showUndo(bwDeletedMsg) { viewModel.restoreBodyWeight(entry) }
 
                                             // Clear selected point if it was deleted
                                             if (selectedBwEntry?.id == entry.id) selectedBwEntry = null
@@ -731,6 +772,32 @@ private fun LiftLogRootContent(
                         showCustomExercisesDialog = true
                     }) {
                         Text(stringResource(R.string.settings_custom_exercises_button))
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    HorizontalDivider(modifier = Modifier.fillMaxWidth())
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = stringResource(R.string.settings_backup_section),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.settings_backup_caption),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    TextButton(onClick = {
+                        showSettingsDialog = false
+                        exportLauncher.launch("pryx-backup-${LocalDate.now()}.json")
+                    }) {
+                        Text(stringResource(R.string.settings_backup_export))
+                    }
+                    TextButton(onClick = {
+                        showSettingsDialog = false
+                        importLauncher.launch(
+                            arrayOf("application/json", "text/plain", "application/octet-stream")
+                        )
+                    }) {
+                        Text(stringResource(R.string.settings_backup_import))
                     }
                     Spacer(modifier = Modifier.height(12.dp))
                     HorizontalDivider(modifier = Modifier.fillMaxWidth())
@@ -875,14 +942,15 @@ private fun LiftLogRootContent(
             onDismiss = { showAddPrDialog = false },
             onConfirm = { exercise, weightStr, repsStr, date ->
                 // Convert from display units (kg/lb) into stored kg value
-                val raw = weightStr.toDoubleOrNull() ?: 0.0
+                val raw = InputRules.parseDecimal(weightStr) ?: return@PrDialog
+                val reps = InputRules.parseReps(repsStr) ?: return@PrDialog
                 val weightKg = raw.fromDisplayWeight(useKg)
 
                 // Add PR to ViewModel/store
                 viewModel.addPr(
                     exercise = exercise,
                     weight = weightKg,
-                    reps = repsStr.toIntOrNull() ?: 1,
+                    reps = reps,
                     date = date
                 )
                 showAddPrDialog = false
@@ -896,7 +964,7 @@ private fun LiftLogRootContent(
             title = "Edit PR",
             confirmButtonText = "Update",
             initialExercise = pr.exercise,
-            initialWeight = formatWeight(pr.weight, useKg),
+            initialWeight = InputRules.editableWeight(pr.weight, useKg),
             initialReps = pr.reps.toString(),
             initialDate = pr.date,
             useKg = useKg,
@@ -904,14 +972,16 @@ private fun LiftLogRootContent(
             onDismiss = { prBeingEdited = null },
             onConfirm = { exercise, weightStr, repsStr, date ->
                 // Convert from display units (kg/lb) back into stored kg
-                val newWeightKg = weightStr.toDoubleOrNull()?.fromDisplayWeight(useKg) ?: pr.weight
+                val newWeightKg = InputRules.parseDecimal(weightStr)?.fromDisplayWeight(useKg)
+                    ?: return@PrDialog
+                val newReps = InputRules.parseReps(repsStr) ?: return@PrDialog
 
                 // Update the PR in ViewModel/store
                 viewModel.updatePr(
                     pr.copy(
                         exercise = exercise,
                         weight = newWeightKg,
-                        reps = repsStr.toIntOrNull() ?: pr.reps,
+                        reps = newReps,
                         date = date
                     )
                 )
@@ -931,19 +1001,10 @@ private fun LiftLogRootContent(
             onDismiss = { showAddBwDialog = false },
             onConfirm = { weightStr, date ->
                 // Convert from display units (kg/lb) into stored kg
-                val raw = weightStr.toDoubleOrNull() ?: 0.0
+                val raw = InputRules.parseDecimal(weightStr) ?: return@BodyWeightDialog
                 val weightKg = raw.fromDisplayWeight(useKg)
 
-                // Create new entry
-                val newEntry = BodyWeightEntry(
-                    id = System.currentTimeMillis(),
-                    date = date,
-                    weight = weightKg
-                )
-
-                // Add + persist to file
-                bodyWeights = bodyWeights + newEntry
-                saveBodyWeightsToFile(context, bodyWeights)
+                viewModel.addBodyWeight(date, weightKg)
                 showAddBwDialog = false
             }
         )
@@ -954,22 +1015,86 @@ private fun LiftLogRootContent(
         BodyWeightDialog(
             title = "Edit bodyweight",
             confirmButtonText = "Update",
-            initialWeight = formatWeight(entry.weight, useKg),
+            initialWeight = InputRules.editableWeight(entry.weight, useKg),
             initialDate = entry.date,
             useKg = useKg,
             onDismiss = { bwBeingEdited = null },
             onConfirm = { weightStr, date ->
                 // Convert from display units (kg/lb) back into stored kg
-                val newWeightKg = weightStr.toDoubleOrNull()?.fromDisplayWeight(useKg) ?: entry.weight
+                val newWeightKg = InputRules.parseDecimal(weightStr)?.fromDisplayWeight(useKg)
+                    ?: return@BodyWeightDialog
 
-                // Update entry in list
-                val updated = entry.copy(weight = newWeightKg, date = date)
-                bodyWeights = bodyWeights.map { if (it.id == entry.id) updated else it }
-
-                // Persist updated list to file
-                saveBodyWeightsToFile(context, bodyWeights)
+                viewModel.updateBodyWeight(entry.copy(weight = newWeightKg, date = date))
                 bwBeingEdited = null
             }
+        )
+    }
+
+    // ------------------ STORAGE NOTICE DIALOG ------------------
+    uiState.notice?.let { notice ->
+        val title: String
+        val message: String
+        when (notice) {
+            is StorageNotice.LoadFailed -> {
+                title = stringResource(R.string.notice_load_failed_title)
+                val what = stringResource(
+                    when {
+                        notice.prs && notice.bodyWeights -> R.string.notice_what_both
+                        notice.bodyWeights -> R.string.notice_what_bodyweights
+                        else -> R.string.notice_what_prs
+                    }
+                )
+                message = stringResource(R.string.notice_load_failed_message, what)
+            }
+            is StorageNotice.LinesSkipped -> {
+                title = stringResource(R.string.notice_lines_skipped_title)
+                message = stringResource(R.string.notice_lines_skipped_message, notice.count)
+            }
+            is StorageNotice.RestoredFromCopy -> {
+                title = stringResource(R.string.notice_restored_title)
+                message = stringResource(R.string.notice_restored_message)
+            }
+            is StorageNotice.SaveFailed -> {
+                title = stringResource(R.string.notice_save_failed_title)
+                message = stringResource(R.string.notice_save_failed_message)
+            }
+            is StorageNotice.ExportDone -> {
+                title = stringResource(R.string.notice_export_done_title)
+                message = stringResource(
+                    R.string.notice_export_done_message,
+                    pluralStringResource(R.plurals.count_prs, notice.prs, notice.prs),
+                    pluralStringResource(R.plurals.count_bodyweights, notice.bodyWeights, notice.bodyWeights)
+                )
+            }
+            is StorageNotice.ExportFailed -> {
+                title = stringResource(R.string.notice_export_failed_title)
+                message = stringResource(R.string.notice_export_failed_message)
+            }
+            is StorageNotice.ImportDone -> {
+                title = stringResource(R.string.notice_import_done_title)
+                val base = stringResource(
+                    R.string.notice_import_done_message,
+                    pluralStringResource(R.plurals.count_prs, notice.prsAdded, notice.prsAdded),
+                    pluralStringResource(R.plurals.count_bodyweights, notice.bodyWeightsAdded, notice.bodyWeightsAdded)
+                )
+                message = if (notice.skipped > 0) {
+                    base + " " + stringResource(R.string.notice_import_skipped_suffix, notice.skipped)
+                } else base
+            }
+            is StorageNotice.ImportFailed -> {
+                title = stringResource(R.string.notice_import_failed_title)
+                message = stringResource(R.string.notice_import_failed_message)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissNotice() },
+            confirmButton = {
+                TextButton(onClick = { viewModel.dismissNotice() }) {
+                    Text(stringResource(R.string.notice_ok))
+                }
+            },
+            title = { Text(title) },
+            text = { Text(message) }
         )
     }
 }

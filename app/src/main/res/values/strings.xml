@@ -70,4 +70,50 @@
     <string name="settings_delete_exercise_message">All PRs for \"%1$s\" will be permanently deleted. This cannot be undone.</string>
     <string name="settings_delete_exercise_confirm">Delete</string>
     <string name="settings_delete_exercise_cancel">Cancel</string>
+    <string name="settings_backup_section">Backup</string>
+    <string name="settings_backup_caption">Save your PRs and bodyweight to a file, or add records from a backup. Import never deletes anything.</string>
+    <string name="settings_backup_export">Export data</string>
+    <string name="settings_backup_import">Import data</string>
+
+    <string name="notice_ok">OK</string>
+    <string name="notice_what_prs">PRs</string>
+    <string name="notice_what_bodyweights">bodyweight entries</string>
+    <string name="notice_what_both">PRs and bodyweight entries</string>
+    <string name="notice_load_failed_title">Couldn\'t read your data</string>
+    <string name="notice_load_failed_message">PRyx couldn\'t read your saved %1$s. To protect it, changes to it are paused and the file was left untouched. Restart the app; if this keeps happening, export a backup and contact support.</string>
+    <string name="notice_lines_skipped_title">Some saved entries couldn\'t be read</string>
+    <string name="notice_lines_skipped_message">%1$d saved entries were damaged and are not shown. A copy was kept on your device.</string>
+    <string name="notice_restored_title">Data restored</string>
+    <string name="notice_restored_message">Your data file was damaged, so PRyx restored your last good copy.</string>
+    <string name="notice_save_failed_title">Couldn\'t save</string>
+    <string name="notice_save_failed_message">Your last change couldn\'t be saved. Your previous data is still safe. Check that your phone has free storage.</string>
+    <string name="notice_export_done_title">Backup saved</string>
+    <string name="notice_export_done_message">Saved %1$s and %2$s.</string>
+    <string name="notice_export_failed_title">Backup failed</string>
+    <string name="notice_export_failed_message">The backup file couldn\'t be written.</string>
+    <string name="notice_import_done_title">Import finished</string>
+    <string name="notice_import_done_message">Added %1$s and %2$s. Entries you already had were skipped.</string>
+    <string name="notice_import_skipped_suffix">%1$d invalid entries were ignored.</string>
+    <string name="notice_import_failed_title">Import failed</string>
+    <string name="notice_import_failed_message">This file isn\'t a PRyx backup or is damaged. Nothing was changed.</string>
+    <plurals name="count_prs">
+        <item quantity="one">%d PR</item>
+        <item quantity="other">%d PRs</item>
+    </plurals>
+    <plurals name="count_bodyweights">
+        <item quantity="one">%d bodyweight entry</item>
+        <item quantity="other">%d bodyweight entries</item>
+    </plurals>
+    <!-- Input validation (InputRules) -->
+    <string name="input_error_not_number">Enter a number, e.g. 82.5</string>
+    <string name="input_error_weight_low">Must be more than 0</string>
+    <string name="input_error_lift_high">Max %1$d %2$s</string>
+    <string name="input_error_bw_range">Enter %1$d to %2$d %3$s</string>
+    <string name="input_error_reps">Whole number from 1 to 100</string>
+    <string name="input_error_future_date">Date can\'t be in the future</string>
+    <string name="input_error_bad_date">Use YYYY-MM-DD</string>
+    <!-- Delete with undo -->
+    <string name="snackbar_pr_deleted">PR deleted</string>
+    <string name="snackbar_bodyweight_deleted">Bodyweight entry deleted</string>
+    <string name="snackbar_undo">Undo</string>
 </resources>
