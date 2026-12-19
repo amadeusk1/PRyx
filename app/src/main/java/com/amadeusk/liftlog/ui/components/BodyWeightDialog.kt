@@ -16,9 +16,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.amadeusk.liftlog.R
+import com.amadeusk.liftlog.util.InputRules
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun BodyWeightDialog(
@@ -31,25 +33,20 @@ fun BodyWeightDialog(
     onConfirm: (weight: String, date: String) -> Unit
 ) {
     var weight by remember { mutableStateOf(initialWeight) }
-    var date by remember { mutableStateOf(initialDate) }
+    var date by remember { mutableStateOf(initialDate.ifBlank { LocalDate.now().toString() }) }
 
-    val formatter = remember { DateTimeFormatter.ISO_LOCAL_DATE }
+    val unitLabel = if (useKg) "kg" else "lb"
+    val weightProblem = InputRules.checkBodyWeight(weight, useKg)
+    val isWeightValid = weightProblem == null
 
-    val isDateValid = remember(date) {
-        runCatching { LocalDate.parse(date.trim(), formatter) }.isSuccess
-    }
-
-    val weightVal = remember(weight) { weight.trim().toDoubleOrNull() }
-    val isWeightValid = weightVal != null && weightVal > 0.0
-
-    val canSave = isDateValid && isWeightValid
+    val canSave = InputRules.checkDate(date) == null && isWeightValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
             TextButton(
                 enabled = canSave,
-                onClick = { onConfirm(weight.trim(), date.trim()) }
+                onClick = { onConfirm(InputRules.normalizeDecimal(weight), date.trim()) }
             ) { Text(confirmButtonText) }
         },
         dismissButton = {
@@ -68,12 +65,21 @@ fun BodyWeightDialog(
                     supportingText = {
                         when {
                             weight.isBlank() -> Text("Required")
-                            !isWeightValid -> Text("Enter a number > 0")
-                            else -> Text("")
+                            weightProblem == InputRules.Problem.NOT_A_NUMBER ->
+                                Text(stringResource(R.string.input_error_not_number))
+                            weightProblem == null -> Text("")
+                            else -> Text(
+                                stringResource(
+                                    R.string.input_error_bw_range,
+                                    InputRules.minBodyWeightDisplay(useKg),
+                                    InputRules.maxBodyWeightDisplay(useKg),
+                                    unitLabel
+                                )
+                            )
                         }
                     },
                     keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
+                        keyboardType = KeyboardType.Decimal,
                         imeAction = ImeAction.Next
                     )
                 )

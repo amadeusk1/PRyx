@@ -24,9 +24,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.amadeusk.liftlog.R
+import com.amadeusk.liftlog.util.InputRules
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun PrDialog(
@@ -54,25 +56,21 @@ fun PrDialog(
 
     var weightText by remember { mutableStateOf(initialWeight) }
     var repsText by remember { mutableStateOf(initialReps) }
-    var dateText by remember { mutableStateOf(initialDate) }
+    var dateText by remember { mutableStateOf(initialDate.ifBlank { LocalDate.now().toString() }) }
 
     var dropdownExpanded by remember { mutableStateOf(false) }
 
     val weightLabel = if (useKg) "Weight (kg)" else "Weight (lb)"
 
-    val formatter = remember { DateTimeFormatter.ISO_LOCAL_DATE }
+    val unitLabel = if (useKg) "kg" else "lb"
+    val weightProblem = InputRules.checkLiftWeight(weightText, useKg)
+    val repsProblem = InputRules.checkReps(repsText)
+    val dateProblem = InputRules.checkDate(dateText)
 
-    val isDateValid = remember(dateText) {
-        runCatching { LocalDate.parse(dateText.trim(), formatter) }.isSuccess
-    }
+    val isWeightValid = weightProblem == null
+    val isRepsValid = repsProblem == null
 
-    val weightValue = remember(weightText) { weightText.trim().toDoubleOrNull() }
-    val repsValue = remember(repsText) { repsText.trim().toIntOrNull() }
-
-    val isWeightValid = weightValue != null && weightValue > 0.0
-    val isRepsValid = repsValue != null && repsValue > 0
-
-    val canSave = isDateValid && isWeightValid && isRepsValid
+    val canSave = dateProblem == null && isWeightValid && isRepsValid
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -86,7 +84,7 @@ fun PrDialog(
 
                     onConfirm(
                         finalExercise,
-                        weightText.trim(),
+                        InputRules.normalizeDecimal(weightText),
                         repsText.trim(),
                         dateText.trim()
                     )
@@ -154,12 +152,23 @@ fun PrDialog(
                     supportingText = {
                         when {
                             weightText.isBlank() -> Text("Required")
-                            !isWeightValid -> Text("Enter a number > 0")
+                            weightProblem == InputRules.Problem.NOT_A_NUMBER ->
+                                Text(stringResource(R.string.input_error_not_number))
+                            weightProblem == InputRules.Problem.TOO_LOW ->
+                                Text(stringResource(R.string.input_error_weight_low))
+                            weightProblem == InputRules.Problem.TOO_HIGH ->
+                                Text(
+                                    stringResource(
+                                        R.string.input_error_lift_high,
+                                        InputRules.maxLiftDisplay(useKg),
+                                        unitLabel
+                                    )
+                                )
                             else -> Text("")
                         }
                     },
                     keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number,
+                        keyboardType = KeyboardType.Decimal,
                         imeAction = ImeAction.Next
                     )
                 )
@@ -174,7 +183,7 @@ fun PrDialog(
                     supportingText = {
                         when {
                             repsText.isBlank() -> Text("Required")
-                            !isRepsValid -> Text("Enter a whole number > 0")
+                            !isRepsValid -> Text(stringResource(R.string.input_error_reps))
                             else -> Text("")
                         }
                     },
