@@ -33,13 +33,14 @@ The user has asked for this: use subagents as described here without asking firs
 - Debug builds install as `com.amadeusk.liftlog.debug`. Never uninstall or clear `com.amadeusk.liftlog`: it's the Play Store app with the user's real data.
 
 ## Code map (lines)
-- `LiftLogRoot.kt` (1650): scaffold, navigation, PR and bodyweight tabs, main state wiring
-- `PRViewModel.kt` (84): state + persistence calls
-- `data/`: `PR.kt`, `BodyWeightEntry.kt`, `PRStorage.kt`, `BodyWeightStorage.kt`, `UserSettings.kt`, `DashboardSettings.kt` (168)
+- `LiftLogRoot.kt` (1774): scaffold, navigation, PR and bodyweight tabs, main state wiring
+- `PRViewModel.kt` (222): state + persistence calls
+- `data/`: `RecordStore.kt` (125, file storage), `LogFormat.kt` (106), `BackupFormat.kt` (116, export/import), `PRStorage.kt`, `BodyWeightStorage.kt`, `PR.kt`, `BodyWeightEntry.kt`, `UserSettings.kt`, `DashboardSettings.kt` (168)
 - `ui/screens/`: `ToolsScreen.kt` (830), `LeaderboardScreen.kt`, `InfoScreen.kt`, `SplashScreen.kt`
 - `ui/components/`: `PrDialog.kt`, `BodyWeightDialog.kt`, `HomeScreenSettingsDialog.kt` (362), `Selectors.kt`, `ListItems.kt`, `DateTextFieldWithCalendar.kt`, `CustomExercisesDialog.kt`, `BenchPressLoading.kt`
 - `ui/charts/`: `LineChart.kt` (438), `Graphs.kt`
-- `util/UiUtils.kt` (370): enums, filters, units, quotes, streak
+- `util/`: `UiUtils.kt` (370): enums, filters, units, quotes, streak; `InputRules.kt` (86): input parsing and limits
+- `app/src/test/`: unit tests for storage, backup and input rules
 - `reminders/`: scheduler, receiver, boot receiver, notification helper
 
 ## Hard rules

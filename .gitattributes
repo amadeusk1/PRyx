@@ -1,0 +1,5 @@
+# Bash scripts break with CRLF, which core.autocrlf=true would add on checkout.
+*.sh text eol=lf
+gradlew text eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf

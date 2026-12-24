@@ -114,6 +114,12 @@ object DailyReminderScheduler {
         show: PendingIntent,
         kind: ReminderKind
     ) {
+        // Android 12+: the user can revoke exact alarms, so use an inexact one instead.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !am.canScheduleExactAlarms()) {
+            Log.w(TAG, "exact alarms not allowed for $kind, using set()")
+            am.set(AlarmManager.RTC_WAKEUP, trigger, op)
+            return
+        }
         try {
             am.setAlarmClock(AlarmManager.AlarmClockInfo(trigger, show), op)
             Log.i(TAG, "setAlarmClock $kind at $trigger (${Instant.ofEpochMilli(trigger)})")
